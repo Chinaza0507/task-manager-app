@@ -3,18 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 import CalendarGrid from "./_component/CalendarGrid";
 import TaskBriefing from "./_component/TaskBriefing";
+import { reportLoadError } from "@/lib/api";
+import { getTasks, StoredTask } from "@/lib/tasks-api";
 
-type StoredTask = {
-  id: string;
-  title: string;
-  description?: string;
-  category: string;
-  priority: "High" | "Medium" | "Low";
-  dueDate: string;
-  completed?: boolean;
-};
-
-const STORAGE_KEY = "taskpilot.tasks";
+// Calendar days are local dates (YYYY-MM-DD)
+type CalendarTask = Omit<StoredTask, "dueDate"> & { dueDate: string };
 
 const TASK_ACCENT = "border-[#7C3AED] bg-[#EDE9FE]";
 const TASK_MARKER = "bg-[#7C3AED]";
@@ -52,13 +45,18 @@ export default function CalendarPage() {
     new Date(today.getFullYear(), today.getMonth(), 1),
   );
   const [selectedDate, setSelectedDate] = useState(today);
-  const [storedTasks, setStoredTasks] = useState<StoredTask[]>([]);
+  const [storedTasks, setStoredTasks] = useState<CalendarTask[]>([]);
 
   useEffect(() => {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return;
-    const parsed: StoredTask[] = JSON.parse(raw);
-    setStoredTasks(parsed);
+    getTasks()
+      .then((tasks) =>
+        setStoredTasks(
+          tasks
+            .filter((t) => t.dueDate)
+            .map((t) => ({ ...t, dueDate: toIsoDate(new Date(t.dueDate!)) })),
+        ),
+      )
+      .catch((err) => reportLoadError("tasks", err));
   }, []);
 
   const selectedIso = toIsoDate(selectedDate);

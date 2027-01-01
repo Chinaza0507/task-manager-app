@@ -1,4 +1,4 @@
-import { Clock, MessageSquare, Paperclip, Trash2 } from "lucide-react";
+import { Clock, Trash2 } from "lucide-react";
 
 type TaskListCardProps = {
   category: string;
@@ -6,8 +6,6 @@ type TaskListCardProps = {
   dueLabel: string;
   title: string;
   description: string;
-  files: number;
-  comments: number;
   categoryClassName: string;
   priorityClassName: string;
   dueClassName?: string;
@@ -22,8 +20,6 @@ export default function TaskListCard({
   dueLabel,
   title,
   description,
-  files,
-  comments,
   categoryClassName,
   priorityClassName,
   dueClassName = "text-[#DC2626]",
@@ -59,17 +55,11 @@ export default function TaskListCard({
           </div>
 
           <h3 className="mt-4 text-[#151C27] font-semibold text-[16px]">{title}</h3>
-          <p className="text-[#6B7280] text-[14px] mt-2">{description}</p>
+          {description && (
+            <p className="text-[#6B7280] text-[14px] mt-2">{description}</p>
+          )}
 
           <div className="mt-4 flex items-center gap-6 text-[#6B7280] text-[13px]">
-            <span className="inline-flex items-center gap-2">
-              <Paperclip size={14} />
-              {files} Files
-            </span>
-            <span className="inline-flex items-center gap-2">
-              <MessageSquare size={14} />
-              {comments} comments
-            </span>
             <button
               type="button"
               aria-label="Delete task"

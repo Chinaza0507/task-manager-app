@@ -21,9 +21,15 @@ export default function Home() {
           >
             Dashboard
           </Link>
-          <p className="hover:text-[#7C3AED] cursor-pointer">Schedule</p>
-          <p className="hover:text-[#7C3AED] cursor-pointer">Course</p>
-          <p className="hover:text-[#7C3AED] cursor-pointer">Focus</p>
+          <Link href="/calendar" className="hover:text-[#7C3AED]">
+            Schedule
+          </Link>
+          <Link href="/dashboard/folders" className="hover:text-[#7C3AED]">
+            Folders
+          </Link>
+          <Link href="/timer" className="hover:text-[#7C3AED]">
+            Focus
+          </Link>
         </div>
       </div>
 
@@ -233,55 +239,23 @@ export default function Home() {
 
         {/* BOTTOM SECTION */}
         <div className="bg-[#EEDFFB] px-8 py-20">
-          {/* TESTIMONIALS SECTION */}
+          {/* HOW IT WORKS SECTION */}
           <div className="bg-[#7C3AED] rounded-[24px] p-16 text-center max-w-[1216px] mx-auto mb-20">
             <h2 className="text-white text-[24px] font-bold mb-10">
-              Student Love
+              How Task Pilot helps
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-              {/* Timi */}
               <div className="bg-white/10 border border-white/20 backdrop-blur text-left p-8 rounded-3xl">
-                <p className="text-[#EDE0FF] text-[16px] italic mb-6">
-                  &ldquo;TaskPilot changed how I approach my finals. The
-                  interface actually makes me feel less stressed just by looking
-                  at it.&rdquo;
-                </p>
-                <div>
-                  <p className="text-white font-bold text-[16px]">
-                    Timi Martins
-                  </p>
-                  <p className="text-[#EDE0FF]/70 text-[13px]">
-                    Computer Science Student
-                  </p>
-                </div>
+                <p className="text-white font-bold text-[16px] mb-3">Plan every task</p>
+                <p className="text-[#EDE0FF] text-[15px]">Add tasks with a course, priority and due date, and group them into folders.</p>
               </div>
-              {/* Valerie */}
               <div className="bg-white/10 border border-white/20 backdrop-blur text-left p-8 rounded-3xl">
-                <p className="text-[#EDE0FF] text-[16px] italic mb-6">
-                  &ldquo;The focus timer is the only thing that keeps me off my
-                  phone. The breathable UI is a breath of fresh air compared to
-                  other tools.&rdquo;
-                </p>
-                <p className="text-white font-bold text-[16px]">
-                  Valerie Balogun
-                </p>
-                <p className="text-[#EDE0FF]/70 text-[13px]">Law Student</p>
+                <p className="text-white font-bold text-[16px] mb-3">See what&apos;s due</p>
+                <p className="text-[#EDE0FF] text-[15px]">Your dashboard and calendar show what needs attention today and this week.</p>
               </div>
-              {/* Peace */}
               <div className="bg-white/10 border border-white/20 backdrop-blur text-left p-8 rounded-3xl">
-                <p className="text-[#EDE0FF] text-[16px] italic mb-6">
-                  &ldquo;Finally a task manager that doesn&#39;t feel like a
-                  spreadsheet. It&#39;s beautiful, functional, and actually fun
-                  to use.&rdquo;
-                </p>
-                <div>
-                  <p className="text-white font-bold text-[16px]">
-                    Peace Oluwawande
-                  </p>
-                  <p className="text-[#EDE0FF]/70 text-[13px]">
-                    Accounting Student
-                  </p>
-                </div>
+                <p className="text-white font-bold text-[16px] mb-3">Focus in blocks</p>
+                <p className="text-[#EDE0FF] text-[15px]">Run focus sessions on the timer for the task you pick, with short breaks in between.</p>
               </div>
             </div>
           </div>

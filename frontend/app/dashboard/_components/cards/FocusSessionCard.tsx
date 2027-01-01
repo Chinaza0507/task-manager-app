@@ -1,7 +1,7 @@
+import Link from "next/link";
+
 type FocusSessionCardProps = {
-  timeText?: string;
-  remainingText?: string;
-  progressPercent?: number; // 0..100
+  name?: string;
 };
 
 function PomodoroIcon() {
@@ -37,13 +37,7 @@ function PomodoroIcon() {
   );
 }
 
-export default function FocusSessionCard({
-  timeText = "25:00",
-  remainingText = "Remaining today: 2h 15m",
-  progressPercent = 55,
-}: FocusSessionCardProps) {
-  const clamped = Math.max(0, Math.min(100, progressPercent));
-
+export default function FocusSessionCard({ name }: FocusSessionCardProps) {
   return (
     <div className="bg-[#6D28D9] rounded-2xl shadow-md text-white overflow-hidden">
       <div className="p-7">
@@ -51,7 +45,7 @@ export default function FocusSessionCard({
           <div>
             <h2 className="font-bold text-[20px]">Focus Session</h2>
             <p className="text-white/80 mt-2">
-              Stay sharp, Zoe. You’re doing great!
+              {name ? `Ready when you are, ${name}.` : "Ready when you are."}
             </p>
           </div>
           <div className="text-white/70">
@@ -60,23 +54,18 @@ export default function FocusSessionCard({
         </div>
 
         <div className="mt-8 text-center">
-          <div className="text-[56px] font-extrabold tracking-tight">
-            {timeText}
+          <div className="text-[56px] font-extrabold tracking-tight">25:00</div>
+          <div className="text-white/70 mt-2 text-[14px]">
+            Work in focused blocks with short breaks.
           </div>
-          <div className="text-white/70 mt-2 text-[14px]">{remainingText}</div>
         </div>
 
-        <div className="mt-6">
-          <div className="h-3 w-full bg-white/20 rounded-full overflow-hidden">
-            <div
-              className="h-full bg-white/80 rounded-full"
-              style={{ width: `${clamped}%` }}
-            />
-          </div>
-          <button className="mt-5 w-full h-11 rounded-xl bg-white text-[#151C27] font-semibold hover:opacity-95">
-            Start Session
-          </button>
-        </div>
+        <Link
+          href="/timer"
+          className="mt-6 flex w-full h-11 items-center justify-center rounded-xl bg-white text-[#151C27] font-semibold hover:opacity-95"
+        >
+          Start Session
+        </Link>
       </div>
     </div>
   );

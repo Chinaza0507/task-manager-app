@@ -1,6 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { isAuthError } from "@/lib/api";
+import { useEffect, useState } from "react";
+import {
+  createTaskList,
+  deleteTaskList,
+  getTaskLists,
+  TaskList,
+  updateTaskList,
+} from "@/lib/tasklists-api";
 import { Plus, X, Pin, Pencil, Trash2 } from "lucide-react";
 
 function FolderIcon() {
@@ -43,57 +51,43 @@ function FolderIcon() {
 }
 
 type FolderData = {
-  id: string;
+  id: number;
   title: string;
   description: string;
-  isPinned?: boolean;
+  isPinned: boolean;
+  taskCount: number;
 };
 
-const initialFolders: FolderData[] = [
-  {
-    id: "1",
-    title: "MTH 202",
-    description:
-      "Limits, differentiation, integration notes, and solved examples.",
-  },
-  {
-    id: "2",
-    title: "React practice projects",
-    description: "Mini apps, components, hooks practice, and UI experiments.",
-  },
-  {
-    id: "3",
-    title: "CSC 212",
-    description:
-      "Programming exercises, coding tasks, and submission deadlines for CSC 212.",
-  },
-  {
-    id: "4",
-    title: "Javascript coding challenges",
-    description: "Beginner scripts, logic problems, and debugging exercises.",
-  },
-  {
-    id: "5",
-    title: "INS 204",
-    description: "ER diagrams, SQL practice, normalization, and lecture notes.",
-  },
-  {
-    id: "6",
-    title: "Cybersecurity Fundamentals",
-    description:
-      "Network safety notes, encryption basics, threat concepts, and practice exercises.",
-  },
-];
+function toFolder(list: TaskList): FolderData {
+  return {
+    id: list.id,
+    title: list.title,
+    description: list.description ?? "",
+    isPinned: list.pinned,
+    taskCount: list._count?.tasks ?? 0,
+  };
+}
 
 export default function FoldersPage() {
-  const [folders, setFolders] = useState<FolderData[]>(initialFolders);
+  const [folders, setFolders] = useState<FolderData[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   // Modal and form states
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<"create" | "edit">("create");
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [newTitle, setNewTitle] = useState("");
   const [newDescription, setNewDescription] = useState("");
+
+  useEffect(() => {
+    getTaskLists()
+      .then((lists) => setFolders(lists.map(toFolder)))
+      .catch((err: Error) => {
+        if (!isAuthError(err)) setError(err.message);
+      })
+      .finally(() => setIsLoading(false));
+  }, []);
 
   // Sort folders to keep pinned ones at the top of the grid
   const sortedFolders = [...folders].sort((a, b) => {
@@ -118,45 +112,55 @@ export default function FoldersPage() {
     setIsModalOpen(true);
   };
 
-  const handleSaveFolder = (e: React.FormEvent) => {
+  const handleSaveFolder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
 
-    if (modalMode === "edit" && editingId) {
-      setFolders((prev) =>
-        prev.map((f) =>
-          f.id === editingId
-            ? {
-                ...f,
-                title: newTitle.trim(),
-                description: newDescription.trim(),
-              }
-            : f,
-        ),
-      );
-    } else {
-      const newFolder: FolderData = {
-        id: Date.now().toString(),
-        title: newTitle.trim(),
-        description: newDescription.trim(),
-        isPinned: false,
-      };
-      setFolders([...folders, newFolder]);
+    setError(null);
+    try {
+      if (modalMode === "edit" && editingId !== null) {
+        const updated = await updateTaskList(editingId, {
+          title: newTitle.trim(),
+          description: newDescription.trim(),
+        });
+        setFolders((prev) =>
+          prev.map((f) =>
+            f.id === editingId
+              ? { ...f, title: updated.title, description: updated.description ?? "" }
+              : f,
+          ),
+        );
+      } else {
+        const created = await createTaskList(newTitle.trim(), newDescription.trim());
+        setFolders((prev) => [...prev, toFolder(created)]);
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save folder.");
     }
-
-    setIsModalOpen(false);
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm("Are you sure you want to delete this folder?")) {
+  const handleDelete = async (id: number) => {
+    if (!confirm("Delete this folder? Its tasks are kept.")) return;
+    setError(null);
+    try {
+      await deleteTaskList(id);
       setFolders((prev) => prev.filter((f) => f.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete folder.");
     }
   };
 
-  const handleTogglePin = (id: string) => {
-    setFolders((prev) =>
-      prev.map((f) => (f.id === id ? { ...f, isPinned: !f.isPinned } : f)),
-    );
+  const handleTogglePin = async (folder: FolderData) => {
+    setError(null);
+    try {
+      await updateTaskList(folder.id, { pinned: !folder.isPinned });
+      setFolders((prev) =>
+        prev.map((f) => (f.id === folder.id ? { ...f, isPinned: !f.isPinned } : f)),
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update folder.");
+    }
   };
 
   return (
@@ -166,10 +170,23 @@ export default function FoldersPage() {
           📁 Folders
         </h1>
         <p className="text-[#6B7280] text-[14px]">
-          Organize your academic files, assignments, and study materials in one
-          place.
+          Organize your tasks into folders, for example one per course.
         </p>
       </div>
+
+      {error && (
+        <p
+          role="alert"
+          className="mt-4 rounded-2xl bg-[#FEE2E2] px-4 py-3 text-[14px] text-[#B91C1C]"
+        >
+          {error}
+        </p>
+      )}
+      {!isLoading && !error && folders.length === 0 && (
+        <p className="mt-6 rounded-2xl bg-white px-6 py-8 text-center text-[#6B7280] text-[14px] border border-[#E7E1F2]">
+          No folders yet. Use the <span className="font-semibold">+</span> button to create one.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-8 gap-y-12 mt-6">
         {" "}
@@ -187,7 +204,7 @@ export default function FoldersPage() {
             {/* Hover Actions */}
             <div className="absolute top-6 right-6 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 z-20">
               <button
-                onClick={() => handleTogglePin(folder.id)}
+                onClick={() => handleTogglePin(folder)}
                 className="p-2 bg-white border border-[#E7E1F2] rounded-full shadow-sm hover:bg-[#F3E8FF] text-[#8B5CF6] transition-colors"
                 title={folder.isPinned ? "Unpin folder" : "Pin folder"}
               >
@@ -216,8 +233,13 @@ export default function FoldersPage() {
             <h3 className="text-[18px] font-semibold text-[#111827] leading-tight mb-2 px-1">
               {folder.title}
             </h3>
-            <p className="text-[#6B7280] text-[13px] leading-relaxed px-1">
-              {folder.description}
+            {folder.description && (
+              <p className="text-[#6B7280] text-[13px] leading-relaxed px-1">
+                {folder.description}
+              </p>
+            )}
+            <p className="text-[#9CA3AF] text-[12px] mt-1 px-1">
+              {folder.taskCount} {folder.taskCount === 1 ? "task" : "tasks"}
             </p>
           </div>
         ))}

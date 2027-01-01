@@ -1,6 +1,15 @@
 "use client";
 
-import React, { useRef, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import RequireAuth from "@/components/RequireAuth";
+import { useAuth } from "../context/AuthContext";
+import {
+  changePassword,
+  deleteAccount,
+  displayName,
+  updateProfile,
+} from "@/lib/api";
 import { User, Lock, Bell, AlertCircle, Check} from "lucide-react";
 import DashboardShell from "@/components/DashboardShell";
 
@@ -13,7 +22,6 @@ import PasswordField from "./_components/PasswordField";
 interface UserData {
   fullName: string;
   email: string;
-  photoUrl: string | null;
 }
 
 interface PasswordData {
@@ -48,12 +56,11 @@ function DeactivateModal({
           <AlertCircle size={32} className="text-[#C11F7E]" />
         </div>
         <h3 className="text-2xl font-bold text-[#151C27] mb-3">
-          Deactivate account?
+          Delete account?
         </h3>
         <p className="text-gray-500 text-sm leading-relaxed mb-8">
-          This will deactivate your account. All your data will be preserved but
-          you won&apos;t be able to log in until you contact support to
-          reactivate it.
+          This permanently deletes your account with all your folders and
+          tasks. It can&apos;t be undone.
         </p>
         <div className="flex gap-4 justify-center">
           <button
@@ -66,7 +73,7 @@ function DeactivateModal({
             onClick={onConfirm}
             className="px-8 py-3 rounded-2xl bg-[#C11F7E] text-white font-bold hover:bg-[#a0186b] active:scale-95 transition-all"
           >
-            Yes, deactivate
+            Yes, delete
           </button>
         </div>
       </div>
@@ -74,24 +81,24 @@ function DeactivateModal({
   );
 }
 
-// Initial state
-const INITIAL_USER: UserData = {
-  fullName: "Zoe Hassan",
-  email: "zoe.hassan@pau.edu.ng",
-  photoUrl: null,
-};
+const EMPTY_USER: UserData = { fullName: "", email: "" };
 
-const INITIAL_NOTIF: NotifPrefs = {
+const DEFAULT_NOTIF: NotifPrefs = {
   dailyProgress: false,
   upcomingDeadlines: true,
 };
 
+// Notification preferences are kept in this browser, per account.
+const notifKey = (email: string) => `taskpilot.notif.${email}`;
+
 // Page
 export default function SettingsPage() {
+  const { user, logout } = useAuth();
+  const router = useRouter();
+
   /* ---- Account ---- */
-  const [savedUser, setSavedUser] = useState<UserData>(INITIAL_USER);
-  const [draftUser, setDraftUser] = useState<UserData>(INITIAL_USER);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [savedUser, setSavedUser] = useState<UserData>(EMPTY_USER);
+  const [draftUser, setDraftUser] = useState<UserData>(EMPTY_USER);
 
   /* ---- Passwords ---- */
   const [passwords, setPasswords] = useState<PasswordData>({
@@ -103,8 +110,8 @@ export default function SettingsPage() {
   const [passwordSuccess, setPasswordSuccess] = useState(false);
 
   /* ---- Notifications ---- */
-  const [notif, setNotif] = useState<NotifPrefs>(INITIAL_NOTIF);
-  const [savedNotif, setSavedNotif] = useState<NotifPrefs>(INITIAL_NOTIF);
+  const [notif, setNotif] = useState<NotifPrefs>(DEFAULT_NOTIF);
+  const [savedNotif, setSavedNotif] = useState<NotifPrefs>(DEFAULT_NOTIF);
 
   /* ---- UI ---- */
   const [toast, setToast] = useState<{
@@ -112,6 +119,30 @@ export default function SettingsPage() {
     type: "success" | "error";
   } | null>(null);
   const [showDeactivate, setShowDeactivate] = useState(false);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+
+  // Fill the form from the logged-in user once it is known.
+  // (Adjusting state during render, as React recommends, instead of an effect.)
+  if (user && loadedFor !== user.email) {
+    const loaded = { fullName: displayName(user), email: user.email };
+    setLoadedFor(user.email);
+    setSavedUser(loaded);
+    setDraftUser(loaded);
+  }
+
+  useEffect(() => {
+    if (!user) return;
+    const raw = window.localStorage.getItem(notifKey(user.email));
+    if (!raw) return;
+    try {
+      const prefs = { ...DEFAULT_NOTIF, ...(JSON.parse(raw) as NotifPrefs) };
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reading browser storage
+      setNotif(prefs);
+      setSavedNotif(prefs);
+    } catch {
+      // ignore unreadable preferences
+    }
+  }, [user]);
 
   // ---- Helpers ----
   const showToast = useCallback(
@@ -129,25 +160,8 @@ export default function SettingsPage() {
     .map((w) => w[0].toUpperCase())
     .join("");
 
-  // ---- Photo ----
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 800 * 1024) {
-      showToast("File too large. Max size is 800 KB.", "error");
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setDraftUser((u) => ({ ...u, photoUrl: url }));
-  };
-
-  const handleRemovePhoto = () => {
-    setDraftUser((u) => ({ ...u, photoUrl: null }));
-    if (fileInputRef.current) fileInputRef.current.value = "";
-  };
-
   // ---- Password ----
-  const handleUpdatePassword = () => {
+  const handleUpdatePassword = async () => {
     setPasswordError("");
     setPasswordSuccess(false);
 
@@ -163,17 +177,39 @@ export default function SettingsPage() {
       return setPasswordError("New passwords do not match.");
     }
 
-    // Simulated success
-    setPasswordSuccess(true);
-    setPasswords({ current: "", newPass: "", confirm: "" });
-    showToast("Password updated successfully!");
+    try {
+      await changePassword(passwords.current, passwords.newPass);
+      setPasswordSuccess(true);
+      setPasswords({ current: "", newPass: "", confirm: "" });
+      showToast("Password updated successfully!");
+    } catch (err) {
+      setPasswordError(
+        err instanceof Error ? err.message : "Could not update password.",
+      );
+    }
   };
 
   // ---- Save / Discard ----
-  const handleSave = () => {
-    setSavedUser(draftUser);
-    setSavedNotif(notif);
-    showToast("Settings saved successfully!");
+  const handleSave = async () => {
+    try {
+      if (draftUser.fullName.trim() !== savedUser.fullName) {
+        if (!draftUser.fullName.trim()) {
+          showToast("Name can't be empty.", "error");
+          return;
+        }
+        await updateProfile(draftUser.fullName.trim());
+      }
+      if (user) {
+        window.localStorage.setItem(notifKey(user.email), JSON.stringify(notif));
+      }
+      const saved = { ...draftUser, fullName: draftUser.fullName.trim() };
+      setSavedUser(saved);
+      setDraftUser(saved);
+      setSavedNotif(notif);
+      showToast("Settings saved successfully!");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save settings.", "error");
+    }
   };
 
   const handleDiscard = () => {
@@ -184,20 +220,25 @@ export default function SettingsPage() {
     setPasswordSuccess(false);
   };
 
-  // ---- Deactivate ----
-  const handleDeactivateConfirm = () => {
+  // ---- Delete account ----
+  const handleDeactivateConfirm = async () => {
     setShowDeactivate(false);
-    showToast("Account has been deactivated.", "error");
+    try {
+      await deleteAccount();
+      logout();
+      router.push("/signup");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not delete account.", "error");
+    }
   };
 
   const hasUnsavedChanges =
     draftUser.fullName !== savedUser.fullName ||
-    draftUser.email !== savedUser.email ||
-    draftUser.photoUrl !== savedUser.photoUrl ||
     notif.dailyProgress !== savedNotif.dailyProgress ||
     notif.upcomingDeadlines !== savedNotif.upcomingDeadlines;
 
   return (
+    <RequireAuth>
     <DashboardShell>
       <div className="p-10 pb-24 max-w-5xl mx-auto space-y-10">
         {/* ── Page Header ─────────────────────────────── */}
@@ -245,60 +286,24 @@ export default function SettingsPage() {
                 id="email"
                 type="email"
                 value={draftUser.email}
-                onChange={(e) =>
-                  setDraftUser((u) => ({ ...u, email: e.target.value }))
-                }
-                placeholder="name.surname@pau.edu.ng"
-                className="w-full h-16 px-6 bg-[#B7AFB9]/20 rounded-2xl border border-transparent focus:border-purple-300 focus:ring-2 focus:ring-purple-200 outline-none transition-all text-[#151C27] font-medium"
+                readOnly
+                aria-readonly="true"
+                title="Your school email can't be changed"
+                className="cursor-not-allowed text-gray-500 w-full h-16 px-6 bg-[#B7AFB9]/20 rounded-2xl border border-transparent focus:border-purple-300 focus:ring-2 focus:ring-purple-200 outline-none transition-all text-[#151C27] font-medium"
               />
             </div>
           </div>
 
-          {/* Profile photo */}
+          {/* Avatar (initials) */}
           <div className="flex items-center gap-8">
             <div className="w-28 h-28 rounded-[28px] overflow-hidden bg-[#C11F7E] shadow-inner flex items-center justify-center shrink-0">
-              {draftUser.photoUrl ? (
-                <img
-                  src={draftUser.photoUrl}
-                  alt="Profile photo"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="text-white text-3xl font-bold">
-                  {initials || "?"}
-                </span>
-              )}
+              <span className="text-white text-3xl font-bold">
+                {initials || "?"}
+              </span>
             </div>
-
-            <div className="flex flex-col gap-3">
-              <div className="flex gap-4 items-center flex-wrap">
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/gif"
-                  className="hidden"
-                  onChange={handlePhotoChange}
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="bg-[#9333EA] text-white px-7 py-3 rounded-2xl font-bold text-sm hover:bg-[#7C3AED] active:scale-95 transition-all shadow-md shadow-purple-200"
-                >
-                  Change photo
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRemovePhoto}
-                  disabled={!draftUser.photoUrl}
-                  className="text-[#C11F7E] font-bold text-sm hover:bg-pink-50 px-4 py-3 rounded-2xl transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                >
-                  Remove
-                </button>
-              </div>
-              <p className="text-xs text-gray-400 ml-1">
-                JPG, GIF or PNG. Max size of 800 K
-              </p>
-            </div>
+            <p className="text-sm text-gray-500">
+              Your initials are used as your avatar across Task Pilot.
+            </p>
           </div>
         </section>
 
@@ -431,7 +436,7 @@ export default function SettingsPage() {
             onClick={() => setShowDeactivate(true)}
             className="border-2 border-[#C11F7E] text-[#C11F7E] px-8 py-3 rounded-2xl font-bold hover:bg-pink-50 active:scale-95 transition-all"
           >
-            Deactivate account
+            Delete account
           </button>
 
           <div className="flex gap-8 items-center">
@@ -472,5 +477,6 @@ export default function SettingsPage() {
         />
       )}
     </DashboardShell>
+    </RequireAuth>
   );
 }

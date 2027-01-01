@@ -1,15 +1,15 @@
 type PerformanceCardProps = {
-  percent?: number;
-  focusText?: string;
-  tasksText?: string;
-  streakText?: string;
+  percent: number; // share of tasks completed, 0..100
+  done: number;
+  open: number;
+  overdue: number;
 };
 
 export default function PerformanceCard({
-  percent = 75,
-  focusText = "2h 15m",
-  tasksText = "4",
-  streakText = "6d",
+  percent,
+  done,
+  open,
+  overdue,
 }: PerformanceCardProps) {
   const clamped = Math.max(0, Math.min(100, percent));
 
@@ -21,7 +21,7 @@ export default function PerformanceCard({
 
       <div className="px-6 pb-6">
         <p className="text-[#6B7280] text-[13px] mb-4">
-          Gentle analytics that celebrate consistency.
+          How much of your task list is done.
         </p>
 
         <div className="w-full">
@@ -39,16 +39,20 @@ export default function PerformanceCard({
 
         <div className="mt-5 grid grid-cols-3 gap-3">
           <div className="bg-white border border-[#E7E1F2] rounded-xl px-3 py-3">
-            <div className="text-[#6B7280] text-[12px]">Focus</div>
-            <div className="text-[#151C27] font-bold">{focusText}</div>
+            <div className="text-[#6B7280] text-[12px]">Done</div>
+            <div className="text-[#151C27] font-bold">{done}</div>
           </div>
           <div className="bg-white border border-[#E7E1F2] rounded-xl px-3 py-3">
-            <div className="text-[#6B7280] text-[12px]">Tasks</div>
-            <div className="text-[#151C27] font-bold">{tasksText}</div>
+            <div className="text-[#6B7280] text-[12px]">Open</div>
+            <div className="text-[#151C27] font-bold">{open}</div>
           </div>
           <div className="bg-white border border-[#E7E1F2] rounded-xl px-3 py-3">
-            <div className="text-[#6B7280] text-[12px]">Streak 🔥</div>
-            <div className="text-[#151C27] font-bold">{streakText}</div>
+            <div className="text-[#6B7280] text-[12px]">Overdue</div>
+            <div
+              className={`font-bold ${overdue > 0 ? "text-[#B91C1C]" : "text-[#151C27]"}`}
+            >
+              {overdue}
+            </div>
           </div>
         </div>
       </div>

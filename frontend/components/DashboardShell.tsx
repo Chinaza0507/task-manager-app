@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { displayName, initials, logout } from "@/lib/api";
+import { useAuth } from "@/app/context/AuthContext";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bell,
   Calendar,
   Clock,
   Folder,
@@ -41,6 +42,9 @@ export default function DashboardShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const { user } = useAuth();
+  const userName = displayName(user);
+  const userInitials = initials(userName);
   const router = useRouter();
   const [sidebarHovered, setSidebarHovered] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -107,6 +111,7 @@ export default function DashboardShell({
   const contentLeft = sidebarHovered ? "ml-[280px]" : "ml-[88px]";
   const handleLogout = () => {
     setUserMenuOpen(false);
+    logout();
     router.push("/login");
   };  
   return (
@@ -260,7 +265,13 @@ export default function DashboardShell({
                   </span>
                   <input
                     aria-label="Search"
-                    placeholder="Search tasks, notes or folders..."
+                    placeholder="Search your tasks..."
+                    onKeyDown={(e) => {
+                      const q = e.currentTarget.value.trim();
+                      if (e.key === "Enter" && q) {
+                        window.location.href = `/tasklist?q=${encodeURIComponent(q)}`;
+                      }
+                    }}
                     className="w-full h-10 rounded-full bg-[#ECE6F6] border border-[#E0D7EF] shadow-sm pl-11 pr-4 text-[14px] text-[#111827] placeholder:text-[#6B7280] placeholder:font-medium outline-none focus:ring-2 focus:ring-[#7C3AED]/30"
                   />
                 </div>
@@ -268,16 +279,6 @@ export default function DashboardShell({
             </div>
 
             <div className="flex items-center gap-3">
-              <button className="h-9 px-4 rounded-full bg-[#EAD9FF] text-[#7C3AED] font-semibold text-[13px] hover:opacity-95">
-                Upgrade
-              </button>
-
-              <button
-                aria-label="Notifications"
-                className="p-2 rounded-lg flex items-center justify-center text-[#111827] hover:opacity-80"
-              >
-                <Bell size={18} strokeWidth={2} />
-              </button>
               <div ref={helpWrapRef} className="relative">
                 <button
                   type="button"
@@ -325,10 +326,10 @@ export default function DashboardShell({
                   className="flex items-center gap-2 pl-2 border-l border-[#E7E1F2]"
                 >
                   <div className="w-9 h-9 rounded-full bg-[#C084FC] border border-[#D9C8FF] flex items-center justify-center font-semibold text-[#151C27]">
-                    Z
+                    {userInitials}
                   </div>
                   <div className="text-[14px] text-[#9333EA] font-semibold">
-                    Zoe Hassan
+                    {userName}
                   </div>
                 </button>
 
@@ -340,7 +341,7 @@ export default function DashboardShell({
                   >
                     <a
                       role="menuitem"
-                      href="#"
+                      href="/settings"
                       className="flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-[#F3F4F6]"
                     >
                       <span className="text-[#6B7280]">

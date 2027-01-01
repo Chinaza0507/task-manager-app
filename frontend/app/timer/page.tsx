@@ -12,6 +12,9 @@ import {
   Waves,
   AudioLines,
 } from "lucide-react";
+import Link from "next/link";
+import { reportLoadError } from "@/lib/api";
+import { getTasks, StoredTask } from "@/lib/tasks-api";
 
 const TOTAL_SESSIONS = 4;
 
@@ -21,12 +24,26 @@ type FocusTask = {
   dueLabel: string;
 };
 
-const INITIAL_TASKS: FocusTask[] = [
-  { id: "nav", title: "React nav bar component", dueLabel: "Due in 2 days" },
-  { id: "table", title: "Data table for tasks", dueLabel: "Due in 2 days" },
-  { id: "cards", title: "Dashboard stat cards", dueLabel: "Due in 2 days" },
-  { id: "hero", title: "Landing hero section", dueLabel: "Due in 2 days" },
-];
+function toFocusTask(task: StoredTask): FocusTask {
+  if (!task.dueDate) return { id: task.id, title: task.title, dueLabel: "No due date" };
+  const due = new Date(task.dueDate);
+  const now = new Date();
+  const startOf = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((startOf(due) - startOf(now)) / 86_400_000);
+  const dueLabel =
+    due < now ? "Overdue" : days === 0 ? "Due today" : days === 1 ? "Due tomorrow" : `Due in ${days} days`;
+  return { id: task.id, title: task.title, dueLabel };
+}
+
+// The user's open tasks, soonest deadline first (at most 5).
+function pickFocusTasks(tasks: StoredTask[]): FocusTask[] {
+  const due = (t: StoredTask) => (t.dueDate ? new Date(t.dueDate).getTime() : Infinity);
+  return tasks
+    .filter((t) => !t.completed)
+    .sort((a, b) => due(a) - due(b))
+    .slice(0, 5)
+    .map(toFocusTask);
+}
 
 const AMBIENCE = [
   { id: "rain", label: "Rainfall", icon: CloudRain },
@@ -57,8 +74,20 @@ export default function TimerPage() {
   const [remainingSeconds, setRemainingSeconds] = useState(focusMinutes * 60);
   const [isRunning, setIsRunning] = useState(false);
 
-  const [tasks] = useState(INITIAL_TASKS);
-  const [activeTaskId, setActiveTaskId] = useState(INITIAL_TASKS[0]?.id);
+  const [tasks, setTasks] = useState<FocusTask[]>([]);
+  const [tasksLoaded, setTasksLoaded] = useState(false);
+  const [activeTaskId, setActiveTaskId] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    getTasks()
+      .then((all) => {
+        const focusTasks = pickFocusTasks(all);
+        setTasks(focusTasks);
+        setActiveTaskId(focusTasks[0]?.id);
+      })
+      .catch((err) => reportLoadError("tasks", err))
+      .finally(() => setTasksLoaded(true));
+  }, []);
   const [activeAmbience, setActiveAmbience] = useState<(typeof AMBIENCE)[number]["id"]>(AMBIENCE[0].id);
   const [hasAudioConsent, setHasAudioConsent] = useState(false);
 
@@ -149,6 +178,8 @@ export default function TimerPage() {
   useEffect(() => {
     if (isRunning) return;
 
+    // Reset the clock when the durations or mode change while paused.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setRemainingSeconds(
       mode === "focus" ? focusMinutes * 60 : breakMinutes * 60,
     );
@@ -360,6 +391,11 @@ export default function TimerPage() {
             </div>
 
             <div className="mt-4 space-y-3">
+              {tasksLoaded && tasks.length === 0 && (
+                <p className="text-[13px] text-[#6B7280]">
+                  No open tasks. Add one to focus on it here.
+                </p>
+              )}
               {tasks.map((task) => {
                 const isActive = task.id === activeTaskId;
                 return (
@@ -386,15 +422,15 @@ export default function TimerPage() {
                 );
               })}
 
-              <button
-                type="button"
+              <Link
+                href="/tasklist/add"
                 className="w-full flex items-center justify-center gap-2 rounded-full border border-[#E2D5F2] bg-white px-4 py-3 text-[13px] font-semibold text-[#111827] hover:opacity-90"
               >
                 <span className="w-6 h-6 rounded-full border border-[#111827] flex items-center justify-center text-[16px]">
                   +
                 </span>
-                Select another task
-              </button>
+                Add a task
+              </Link>
             </div>
           </div>
 
