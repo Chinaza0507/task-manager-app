@@ -1,250 +1,138 @@
 import express, { Request, Response } from "express";
 import prisma from "../db.js";
+import {
+  authenticateToken,
+  AuthenticatedRequest,
+} from "../middleware/authenticate.js";
+
+// Groups the logged-in user's tasks by tag, by urgency, or by both.
+// Restored from the original groups.js (which had its tag-grouping logic
+// stranded outside the route handler) and scoped to the JWT user.
 
 const router = express.Router();
+router.use(authenticateToken);
 
-// Create task
-router.post("/", async (req: Request, res: Response) => {
-  const { title, description, deadline, start_time, end_time, task_list_id } =
-    req.body as {
-      title?: string;
-      description?: string;
-      deadline?: string | null;
-      start_time?: string | null;
-      end_time?: string | null;
-      task_list_id?: number;
-    };
+type Urgency = "overdue" | "critical" | "high" | "mild" | "low";
+const URGENCY_ORDER: Urgency[] = ["overdue", "critical", "high", "mild", "low"];
 
-  if (!title) {
-    return res.status(400).json({ error: "Title is required" });
-  }
+//   overdue   — deadline already passed and not completed
+//   critical  — deadline within 24hrs
+//   high      — deadline within 3 days
+//   mild      — deadline within 7 days
+//   low       — deadline beyond 7 days or no deadline
+function getUrgency(deadline: Date | null, now = new Date()): Urgency {
+  if (!deadline) return "low";
+  const hoursLeft = (deadline.getTime() - now.getTime()) / (1000 * 60 * 60);
+  if (hoursLeft < 0) return "overdue";
+  if (hoursLeft <= 24) return "critical";
+  if (hoursLeft <= 72) return "high";
+  if (hoursLeft <= 168) return "mild";
+  return "low";
+}
 
-  // Conflict detection for overlapping tasks in same list
-  if (start_time && end_time) {
-    if (new Date(start_time) >= new Date(end_time)) {
-      return res
-        .status(400)
-        .json({ error: "Start time must be before end time" });
-    }
+function currentUserId(req: Request) {
+  return (req as AuthenticatedRequest).user!.user_id;
+}
 
-    if (task_list_id) {
-      const conflictQuery = await prisma.task.findFirst({
-        where: {
-          task_list_id,
-          deleted_at: null,
-          start_time: { lt: new Date(end_time) },
-          end_time: { gt: new Date(start_time) },
-        },
-      });
+// GET /groups/tags
+// Returns all tasks grouped by their tags. Tasks with no tags appear under "Untagged".
+router.get("/tags", async (req: Request, res: Response) => {
+  try {
+    const tasks = await prisma.task.findMany({
+      where: { deleted_at: null, user_id: currentUserId(req) },
+      include: { task_tags: { include: { tag: true } } },
+    });
 
-      if (conflictQuery) {
-        return res.status(409).json({
-          error: "Task time conflicts with an existing task in the same list",
-          conflictQuery,
-        });
+    const groups: Record<string, typeof tasks> = {};
+    for (const task of tasks) {
+      const tagNames =
+        task.task_tags.length > 0
+          ? task.task_tags.map((tt) => tt.tag.name)
+          : ["Untagged"];
+      for (const tag of tagNames) {
+        (groups[tag] ??= []).push(task);
       }
     }
-  }
 
-  try {
-    const task = await prisma.task.create({
-      data: {
-        title,
-        description,
-        deadline: deadline ? new Date(deadline) : null,
-        start_time: start_time ? new Date(start_time) : null,
-        end_time: end_time ? new Date(end_time) : null,
-        task_list_id,
-        status: "pending",
-      },
-    });
-    return res.status(201).json(task);
+    const result = Object.entries(groups).map(([tag, tasks]) => ({
+      tag,
+      count: tasks.length,
+      tasks,
+    }));
+    return res.json(result);
   } catch (error) {
-    console.error("Error creating task:", error);
-    return res.status(500).json({ error: "Failed to create task" });
+    console.error("Error grouping by tags:", error);
+    return res.status(500).json({ error: "Failed to group tasks by tags" });
   }
 });
 
-// GET /tasks/today
-router.get("/today", async (_req: Request, res: Response) => {
+// GET /groups/urgency
+// Returns incomplete tasks grouped by urgency level.
+router.get("/urgency", async (req: Request, res: Response) => {
   try {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const todayEnd = new Date();
-    todayEnd.setHours(23, 59, 59, 999);
-
     const tasks = await prisma.task.findMany({
-      where: {
-        deleted_at: null,
-        start_time: { gte: todayStart, lte: todayEnd },
-      },
+      where: { deleted_at: null, completed: false, user_id: currentUserId(req) },
     });
-    return res.json(tasks);
-  } catch (error) {
-    console.error("Error fetching today's tasks:", error);
-    return res.status(500).json({ error: "Failed to fetch today's tasks" });
-  }
-});
 
-// GET /tasks/upcoming
-router.get("/upcoming", async (_req: Request, res: Response) => {
-  try {
     const now = new Date();
-    const in7Days = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const groups = Object.fromEntries(
+      URGENCY_ORDER.map((u) => [u, [] as typeof tasks]),
+    ) as Record<Urgency, typeof tasks>;
 
-    const tasks = await prisma.task.findMany({
-      where: {
-        deleted_at: null,
-        start_time: { gte: now, lte: in7Days },
-      },
-    });
-    return res.json(tasks);
+    for (const task of tasks) {
+      groups[getUrgency(task.deadline, now)].push(task);
+    }
+
+    const result = URGENCY_ORDER.map((urgency) => ({
+      urgency,
+      count: groups[urgency].length,
+      tasks: groups[urgency],
+    }));
+    return res.json(result);
   } catch (error) {
-    console.error("Error fetching upcoming tasks:", error);
-    return res.status(500).json({ error: "Failed to fetch upcoming tasks" });
+    console.error("Error grouping by urgency:", error);
+    return res.status(500).json({ error: "Failed to group tasks by urgency" });
   }
 });
 
-// GET /tasks/overdue
-router.get("/overdue", async (_req: Request, res: Response) => {
+// GET /groups/all
+// Returns incomplete tasks grouped by tag, and within each tag by urgency.
+router.get("/all", async (req: Request, res: Response) => {
   try {
     const tasks = await prisma.task.findMany({
-      where: {
-        deleted_at: null,
-        completed: false,
-        deadline: { lt: new Date() },
-      },
+      where: { deleted_at: null, completed: false, user_id: currentUserId(req) },
+      include: { task_tags: { include: { tag: true } } },
     });
-    return res.json(tasks);
+
+    const now = new Date();
+    const groups: Record<string, Record<Urgency, typeof tasks>> = {};
+
+    for (const task of tasks) {
+      const urgency = getUrgency(task.deadline, now);
+      const tagNames =
+        task.task_tags.length > 0
+          ? task.task_tags.map((tt) => tt.tag.name)
+          : ["Untagged"];
+      for (const tag of tagNames) {
+        groups[tag] ??= Object.fromEntries(
+          URGENCY_ORDER.map((u) => [u, [] as typeof tasks]),
+        ) as Record<Urgency, typeof tasks>;
+        groups[tag][urgency].push(task);
+      }
+    }
+
+    const result = Object.entries(groups).map(([tag, urgencies]) => ({
+      tag,
+      urgencies: URGENCY_ORDER.map((urgency) => ({
+        urgency,
+        count: urgencies[urgency].length,
+        tasks: urgencies[urgency],
+      })),
+    }));
+    return res.json(result);
   } catch (error) {
-    console.error("Error fetching overdue tasks:", error);
-    return res.status(500).json({ error: "Failed to fetch overdue tasks" });
-  }
-});
-
-// GET /tasks/search?q=study
-router.get("/search", async (req: Request, res: Response) => {
-  const { q } = req.query as { q?: string };
-  if (!q) return res.status(400).json({ error: "Search query is required" });
-
-  try {
-    const tasks = await prisma.task.findMany({
-      where: {
-        deleted_at: null,
-        title: { contains: q, mode: "insensitive" },
-      },
-    });
-    return res.json(tasks);
-  } catch (error) {
-    console.error("Error searching tasks:", error);
-    return res.status(500).json({ error: "Failed to search tasks" });
-  }
-});
-
-// PATCH /tasks/:id/complete
-router.patch("/:id/complete", async (req: Request, res: Response) => {
-  try {
-    const task = await prisma.task.update({
-      where: { id: parseInt(req.params.id, 10) },
-      data: { completed: true, status: "done" },
-    });
-    return res.json(task);
-  } catch (error) {
-    console.error(error);
-    return res
-      .status(500)
-      .json({ error: "Failed to mark task as completed" });
-  }
-});
-
-// PATCH /tasks/:id/reschedule
-router.patch("/:id/reschedule", async (req: Request, res: Response) => {
-  const { start_time, end_time, deadline } = req.body as {
-    start_time?: string;
-    end_time?: string;
-    deadline?: string;
-  };
-
-  try {
-    const task = await prisma.task.update({
-      where: { id: parseInt(req.params.id, 10) },
-      data: {
-        ...(start_time && { start_time: new Date(start_time) }),
-        ...(end_time && { end_time: new Date(end_time) }),
-        ...(deadline && { deadline: new Date(deadline) }),
-        status: "pending",
-      },
-    });
-    return res.json(task);
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ error: "Failed to reschedule task" });
-  }
-});
-
-// DELETE /tasks/:id (soft delete)
-router.delete("/:id", async (req: Request, res: Response) => {
-  try {
-    await prisma.task.update({
-      where: { id: parseInt(req.params.id, 10) },
-      data: { deleted_at: new Date() },
-    });
-    return res.json({ message: "Task deleted successfully" });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ error: "Failed to delete task" });
-  }
-});
-
-// DELETE /tasks/:id/permanent
-router.delete("/:id/permanent", async (req: Request, res: Response) => {
-  try {
-    await prisma.task.delete({
-      where: { id: parseInt(req.params.id, 10) },
-    });
-    return res.json({ message: "Task permanently deleted" });
-  } catch (error) {
-    console.error(error);
-    return res
-      .status(500)
-      .json({ error: "Failed to permanently delete task" });
-  }
-});
-
-// PATCH /tasks/:id/restore
-router.patch("/:id/restore", async (req: Request, res: Response) => {
-  try {
-    const task = await prisma.task.update({
-      where: { id: parseInt(req.params.id, 10) },
-      data: { deleted_at: null, status: "pending" },
-    });
-    return res.json({ message: "Task restored", task });
-  } catch (error) {
-    console.error(error);
-    return res.status(404).json({ error: "Task not found" });
-  }
-});
-
-// PATCH /tasks/:id/list_type
-router.patch("/:id/list_type", async (req: Request, res: Response) => {
-  const { list_type } = req.body as { list_type?: "daily" | "weekly" | null };
-  const valid = ["daily", "weekly", null];
-
-  if (!valid.includes(list_type ?? null)) {
-    return res
-      .status(400)
-      .json({ error: "list_type must be 'daily', 'weekly', or null" });
-  }
-
-  try {
-    const task = await prisma.task.update({
-      where: { id: parseInt(req.params.id, 10) },
-      data: { list_type: list_type ?? null },
-    });
-    return res.json(task);
-  } catch (error) {
-    console.error(error);
-    return res.status(404).json({ error: "Task not found" });
+    console.error("Error grouping tasks:", error);
+    return res.status(500).json({ error: "Failed to group tasks" });
   }
 });
 

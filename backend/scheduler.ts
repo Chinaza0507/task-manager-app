@@ -1,15 +1,5 @@
-import prisma from "../db.js";
-
-// URGENCY HELPERS
-function getUrgency(deadline: Date | string | null | undefined) {
-  if (!deadline) return "none";
-  const now = new Date();
-  const hoursTillDeadline =
-    (new Date(deadline).getTime() - now.getTime()) / (1000 * 60 * 60);
-  if (hoursTillDeadline <= 24) return "daily";
-  if (hoursTillDeadline <= 168) return "weekly";
-  return "none";
-}
+import cron from "node-cron";
+import prisma from "./db.js";
 
 // generateDailyList
 export async function generateDailyList(user_id: number) {
@@ -20,16 +10,17 @@ export async function generateDailyList(user_id: number) {
     where: {
       deleted_at: null,
       completed: false,
-      task_list: { user_id },
+      user_id,
       OR: [
-        { deadline: { lte: in24hrs, gte: now } },
+        // due within 24h, unless the user pinned the task to another list type
+        { deadline: { lte: in24hrs, gte: now }, list_type: null },
         { list_type: "daily" },
       ],
     },
   });
 
   if (tasks.length === 0) {
-    console.log("No tasks due within 24 hours.");
+    console.log(`User ${user_id}: no tasks due within 24 hours.`);
     return null;
   }
 
@@ -70,16 +61,20 @@ export async function generateWeeklyList(user_id: number) {
     where: {
       deleted_at: null,
       completed: false,
-      task_list: { user_id },
+      user_id,
       OR: [
-        { deadline: { lte: in7Days, gte: now } },
+        // due in 1–7 days (tasks due within 24h go to the daily list)
+        {
+          deadline: { lte: in7Days, gt: new Date(now.getTime() + 24 * 60 * 60 * 1000) },
+          list_type: null,
+        },
         { list_type: "weekly" },
       ],
     },
   });
 
   if (tasks.length === 0) {
-    console.log("No tasks due within 7 days.");
+    console.log(`User ${user_id}: no tasks due within 7 days.`);
     return null;
   }
 
@@ -118,21 +113,13 @@ export async function generateWeeklyList(user_id: number) {
 }
 
 // cleanupExpiredLists
+// Removes generated daily/weekly lists that have expired and whose tasks are
+// all done (or that are empty because their tasks moved to a newer list).
+// Tasks are never deleted: the foreign key sets their task_list_id to NULL.
 export async function cleanupExpiredLists() {
-  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-  const expiredLists = await prisma.taskList.findMany({
-    where: {
-      list_type: { in: ["daily", "weekly"] },
-      expires_at: { lte: cutoff },
-    },
-  });
-
-  void expiredLists;
-
   const deleted = await prisma.taskList.deleteMany({
     where: {
-      list_type: { not: "daily" },
+      list_type: { in: ["daily", "weekly"] },
       expires_at: { lt: new Date() },
       tasks: {
         every: { completed: true },
@@ -144,6 +131,7 @@ export async function cleanupExpiredLists() {
 }
 
 // runScheduler
+// Runs every day at midnight (see startScheduler) for every user.
 export async function runScheduler() {
   console.log("Running scheduler...", new Date().toISOString());
 
@@ -155,4 +143,19 @@ export async function runScheduler() {
 
   await cleanupExpiredLists();
   console.log("Scheduler finished.");
+}
+
+// startScheduler
+// Schedules runScheduler with node-cron. SCHEDULER_CRON overrides the default
+// (midnight every day); set SCHEDULER_ENABLED=false to turn it off.
+export function startScheduler() {
+  if (process.env.SCHEDULER_ENABLED === "false") {
+    console.log("Scheduler disabled (SCHEDULER_ENABLED=false).");
+    return;
+  }
+  const expression = process.env.SCHEDULER_CRON ?? "0 0 * * *";
+  cron.schedule(expression, () => {
+    runScheduler().catch((err) => console.error("Scheduler failed:", err));
+  });
+  console.log(`Scheduler scheduled with cron "${expression}".`);
 }
