@@ -11,8 +11,9 @@ import schedulerRouter from "./routes/scheduler.js";
 import { startScheduler } from "./scheduler.js";
 
 if (!process.env.JWT_SECRET) {
-  console.error("JWT_SECRET is not set. Add it to backend/.env (see .env.example).");
-  process.exit(1);
+  // Throwing (rather than process.exit) also fails a serverless cold start
+  // with a clear message in the host's logs.
+  throw new Error("JWT_SECRET is not set. Add it to backend/.env (see .env.example).");
 }
 
 const app = express();
@@ -53,7 +54,10 @@ app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Re
 
 const PORT = process.env.PORT ?? 3001;
 
-if (process.env.NODE_ENV !== "test") {
+// On Vercel the platform runs the exported app as a function: no listen() and
+// no in-process cron (Vercel Cron calls GET /scheduler/cron instead, see
+// vercel.json). Everywhere else (local dev, Render, a VM) run a normal server.
+if (!process.env.VERCEL && process.env.NODE_ENV !== "test") {
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
   startScheduler();
 }

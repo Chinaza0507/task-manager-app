@@ -148,6 +148,29 @@ Every route except `/health`, `/auth/register` and `/auth/login` needs an
 | `GET, POST /tasklists`; `PATCH /tasklists/:id` (title, description, pinned); `GET /tasklists/:id/tasks`, `/:id/progress`; `DELETE /tasklists/:id` | Task lists (shown as Folders) |
 | `POST /scheduler/run` | Build your daily/weekly lists now |
 
+## Deploying (Vercel + Neon)
+
+The app deploys as **two Vercel projects** from this one repo, with a hosted
+PostgreSQL database (for example Neon).
+
+1. **Database.** Create a Neon project, copy its connection string, and run the
+   migrations once from your machine: put it in `backend/.env` as
+   `DATABASE_URL`, then `cd backend && npm run db:migrate`.
+2. **Backend project.** In Vercel: *Add New → Project*, import this repo, set
+   **Root Directory** to `backend`, and add these environment variables:
+   `DATABASE_URL`, `JWT_SECRET` (`openssl rand -hex 32`), `CRON_SECRET`
+   (`openssl rand -hex 32`), and `FRONTEND_URL` (the frontend's URL, e.g.
+   `https://your-app.vercel.app`). Vercel runs the Express app as a function;
+   `vercel.json` schedules the nightly list generator (`GET /scheduler/cron`).
+3. **Frontend project.** Root Directory `frontend`, environment variable
+   `NEXT_PUBLIC_API_BASE_URL` = the backend's URL (no trailing slash). Redeploy
+   after changing it, since `NEXT_PUBLIC_*` values are built into the app.
+4. Open `<backend URL>/health`; it should return `{"status":"ok"}`.
+
+Any other Node host (Render, Railway, a VM) works too: run `npm install` and
+`npm start` in `backend/` with the same variables; there the scheduler runs
+in-process with node-cron.
+
 ## Useful scripts
 
 | Where | Command | What it does |
