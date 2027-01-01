@@ -2,8 +2,35 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "../context/AuthContext";
 
 export default function SignUpPage() {
+  const { register, login } = useAuth();
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await register(email.trim(), password, name.trim());
+      // Sign the new user straight in.
+      await login(email.trim(), password);
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sign up failed.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   return (
     <main className="min-h-screen bg-[#EEDFFB]">
       {/* Shared outer gutters so left/right page edges are always equal */}
@@ -18,7 +45,7 @@ export default function SignUpPage() {
                     src="/taskp_logo.svg"
                     alt="TaskPilot logo"
                     width={28}
-                    height={28}
+                    height={27}
                   />
                 </span>
                 <span className="text-[20px] font-semibold text-[#7C3AED]">
@@ -38,12 +65,16 @@ export default function SignUpPage() {
 
               <form
                 className="mt-10 space-y-5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  // UI-only for now
-                  window.location.href = "/login";
-                }}
+                onSubmit={handleSubmit}
               >
+                {error && (
+                  <p
+                    role="alert"
+                    className="rounded-xl bg-[#FEE2E2] px-4 py-3 text-[14px] text-[#B91C1C]"
+                  >
+                    {error}
+                  </p>
+                )}
                 <div>
                   <label
                     htmlFor="name"
@@ -56,6 +87,8 @@ export default function SignUpPage() {
                     name="name"
                     type="text"
                     placeholder="Enter your full name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
                     className="mt-2 w-full rounded-xl border border-[#DDD5EE] bg-white px-4 py-3 text-[15px] text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20"
                     autoComplete="name"
                   />
@@ -72,7 +105,10 @@ export default function SignUpPage() {
                     id="email"
                     name="email"
                     type="email"
-                    placeholder="name@example.com"
+                    placeholder="name@pau.edu.ng"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     className="mt-2 w-full rounded-xl border border-[#DDD5EE] bg-white px-4 py-3 text-[15px] text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20"
                     autoComplete="email"
                   />
@@ -90,19 +126,24 @@ export default function SignUpPage() {
                     name="password"
                     type="password"
                     placeholder="••••••••"
+                    required
+                    minLength={8}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     className="mt-2 w-full rounded-xl border border-[#DDD5EE] bg-white px-4 py-3 text-[15px] text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:border-[#7C3AED] focus:ring-2 focus:ring-[#7C3AED]/20"
                     autoComplete="new-password"
                   />
                   <p className="mt-2 text-[12px] text-[#6B7280]">
-                    Password must be at least 6 characters.
+                    Use your @pau.edu.ng school email. Password must be at least 8 characters.
                   </p>
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full rounded-xl bg-[#7C3AED] py-3.5 text-white font-semibold text-[15px] hover:opacity-95 active:opacity-90 transition"
+                  disabled={isSubmitting}
+                  className="w-full rounded-xl bg-[#7C3AED] py-3.5 text-white font-semibold text-[15px] hover:opacity-95 active:opacity-90 transition disabled:opacity-60"
                 >
-                  Create free account
+                  {isSubmitting ? "Creating account…" : "Create free account"}
                 </button>
 
                 <p className="text-[12px] text-[#9CA3AF] leading-relaxed">

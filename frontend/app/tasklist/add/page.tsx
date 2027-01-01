@@ -1,21 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createTask } from "@/lib/tasks-api";
-
-type StoredTask = {
-  id: string;
-  title: string;
-  description?: string;
-  category: string;
-  priority: "High" | "Medium" | "Low";
-  dueDate: string;
-  completed?: boolean;
-};
-
-const STORAGE_KEY = "taskpilot.tasks";
+import { reportLoadError } from "@/lib/api";
+import { createTask, TaskPriority } from "@/lib/tasks-api";
+import { getTaskLists, TaskList } from "@/lib/tasklists-api";
 
 export default function AddTaskPage() {
   const router = useRouter();
@@ -25,6 +15,14 @@ export default function AddTaskPage() {
   const [category, setCategory] = useState("");
   const [priority, setPriority] = useState("Medium");
   const [dueDate, setDueDate] = useState("");
+  const [folderId, setFolderId] = useState("");
+  const [folders, setFolders] = useState<TaskList[]>([]);
+
+  useEffect(() => {
+    getTaskLists()
+      .then(setFolders)
+      .catch((err) => reportLoadError("folders", err));
+  }, []);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -45,29 +43,17 @@ export default function AddTaskPage() {
     setIsSubmitting(true);
 
     try {
-      const extraMeta = [
-        `Category: ${category}`,
-        `Priority: ${priority}`,
-        `Due date: ${dueDate}`,
-      ].join(" | ");
-
-      const newTask: StoredTask = {
-        id: `task-${Date.now()}`,
+      await createTask({
         title: title.trim(),
         description: description.trim(),
         category: category.trim() || "General",
-        priority: priority as StoredTask["priority"],
+        taskListId: folderId ? Number(folderId) : undefined,
+        priority: priority as TaskPriority,
         dueDate,
-        completed: false,
-      };
+      });
 
-      await createTask(newTask);
-
-      alert("Task created successfully!");
       router.push("/tasklist");
-      router.refresh();
     } catch (error: unknown) {
-      console.error("Submission Failure:", error);
       const message =
         error instanceof Error && error.message
           ? error.message
@@ -137,6 +123,30 @@ export default function AddTaskPage() {
           />
         </div>
 
+        {folders.length > 0 && (
+          <div>
+            <label
+              htmlFor="folder"
+              className="block text-[14px] font-semibold text-[#151C27]"
+            >
+              Folder
+            </label>
+            <select
+              id="folder"
+              value={folderId}
+              onChange={(e) => setFolderId(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-[#E7E1F2] bg-white px-4 py-3 text-[14px] text-[#111827] shadow-sm outline-none focus:ring-2 focus:ring-[#7C3AED]/30"
+            >
+              <option value="">No folder</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.title}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div>
             <label
@@ -154,7 +164,7 @@ export default function AddTaskPage() {
               className="mt-2 w-full rounded-xl border border-[#E7E1F2] bg-white px-4 py-3 text-[14px] text-[#111827] shadow-sm outline-none focus:ring-2 focus:ring-[#7C3AED]/30"
             />
             <p className="mt-1 text-[12px] text-[#6B7280]">
-              Leave blank to default to "General"
+              Leave blank to default to &quot;General&quot;
             </p>
           </div>
 

@@ -1,82 +1,74 @@
 "use client";
 
-import React, { createContext, useContext, useMemo, useState } from "react";
-
-export interface User {
-  id: string;
-  name: string;
-  email: string;
-  role: "standard" | "admin";
-}
-
-// Define what credentials your backend expects
-interface LoginCredentials {
-  email: string;
-  /* add password or tokens here if needed */
-}
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
+import {
+  AuthUser,
+  getSessionSnapshot,
+  subscribeToSession,
+  login as apiLogin,
+  logout as apiLogout,
+  register as apiRegister,
+} from "@/lib/api";
 
 interface AuthContextValue {
-  user: User | null;
+  user: AuthUser | null;
   isAuthenticated: boolean;
-  isLoading: boolean; // Added to handle loading states
-  error: string | null; // Added to handle API errors
-  login: (credentials: LoginCredentials) => Promise<void>; // Now returns a Promise
+  isReady: boolean; // true once the stored session has been read
+  login: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, name?: string) => Promise<void>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const login = async (credentials: LoginCredentials) => {
-    setIsLoading(true);
-    setError(null);
-
+  // The session lives in localStorage (see lib/api.ts); undefined on the server.
+  const session = useSyncExternalStore(
+    subscribeToSession,
+    getSessionSnapshot,
+    () => undefined,
+  );
+  const isReady = session !== undefined;
+  const user = useMemo<AuthUser | null>(() => {
+    if (!session) return null;
     try {
-      // 1. Make the actual network request to your backend API
-      const response = await fetch("https://your-api-url.com/api/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(credentials),
-      });
-
-      if (!response.ok) {
-        throw new Error("Invalid credentials or server error");
-      }
-
-      // 2. Parse the user data returned by your backend
-      const data: User = await response.json();
-
-      // 3. Save it to your React state
-      setUser(data);
-    } catch (err: any) {
-      setError(err.message || "Something went wrong");
-      throw err; // Re-throw so the UI component can handle it if needed
-    } finally {
-      setIsLoading(false);
+      return JSON.parse(session) as AuthUser;
+    } catch {
+      return null;
     }
-  };
+  }, [session]);
 
-  const logout = () => {
-    setUser(null);
-    // Optional: Clear tokens from localStorage/cookies here if your backend uses them
-  };
+  const login = useCallback(async (email: string, password: string) => {
+    await apiLogin(email, password);
+  }, []);
+
+  const register = useCallback(
+    async (email: string, password: string, name?: string) => {
+      await apiRegister(email, password, name);
+    },
+    [],
+  );
+
+  const logout = useCallback(() => {
+    apiLogout();
+  }, []);
 
   const value = useMemo(
     () => ({
       user,
       isAuthenticated: Boolean(user),
-      isLoading,
-      error,
+      isReady,
       login,
+      register,
       logout,
     }),
-    [user, isLoading, error]
+    [user, isReady, login, register, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

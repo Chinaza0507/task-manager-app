@@ -2,18 +2,34 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useAuth } from "../context/AuthContext";
 
 export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { login } = useAuth();
+  const router = useRouter();
 
-  const heroImage = useMemo(
-    () => ({
-      src: "/today's focs.png",
-      alt: "Today's focus preview",
-    }),
-    [],
-  );
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setIsSubmitting(true);
+    try {
+      await login(email.trim(), password);
+      const next = new URLSearchParams(window.location.search).get("next");
+      router.push(next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
 
   return (
     <main className="min-h-screen bg-[#EEDFFB] px-6 py-12 flex items-center justify-center">
@@ -25,7 +41,7 @@ export default function LoginPage() {
                 src="/taskp_logo.svg"
                 alt="TaskPilot"
                 width={26}
-                height={26}
+                height={25}
               />
             </div>
             <span className="text-[#7C3AED] font-semibold text-[22px]">
@@ -44,18 +60,26 @@ export default function LoginPage() {
             dashboard.
           </p>
 
-          <div className="mt-10 w-full max-w-115">
-            <div className="rounded-[28px] overflow-hidden bg-white ring-[0.5px] ring-[#DDD5EE]">
-              <div className="relative w-full aspect-4/3 bg-white">
-                <Image
-                  src={heroImage.src}
-                  alt={heroImage.alt}
-                  fill
-                  className="object-cover object-top"
-                  priority
-                  sizes="(max-width: 1024px) 90vw, 460px"
-                />
+          <div className="mt-10 w-full max-w-115" aria-hidden="true">
+            <div className="rounded-[28px] bg-white ring-[0.5px] ring-[#DDD5EE] p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-[15px] font-semibold text-[#151C27]">
+                  Today&apos;s focus
+                </span>
+                <span className="h-2 w-16 rounded-full bg-[#EAD9FF]" />
               </div>
+              {["bg-[#FECACA]", "bg-[#FED7AA]", "bg-[#DBEAFE]"].map((chip) => (
+                <div
+                  key={chip}
+                  className="flex items-center gap-4 rounded-2xl border border-[#E7E1F2] px-4 py-3"
+                >
+                  <span className="w-6 h-6 rounded-lg border border-[#D6CEE7]" />
+                  <div className="flex-1 space-y-2">
+                    <span className="block h-2.5 w-3/4 rounded-full bg-[#E5E7EB]" />
+                    <span className={`block h-2 w-1/3 rounded-full ${chip}`} />
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -67,7 +91,7 @@ export default function LoginPage() {
                 src="/taskp_logo.svg"
                 alt="TaskPilot"
                 width={26}
-                height={26}
+                height={25}
               />
               <span className="text-[#151C27] font-semibold">TaskPilot</span>
             </div>
@@ -81,11 +105,16 @@ export default function LoginPage() {
 
             <form
               className="mt-8 space-y-6"
-              onSubmit={(e) => {
-                e.preventDefault();
-                window.location.href = "/dashboard";
-              }}
+              onSubmit={handleSubmit}
             >
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-2xl bg-[#FEE2E2] px-4 py-3 text-[14px] text-[#B91C1C]"
+                >
+                  {error}
+                </p>
+              )}
               <div>
                 <label className="block text-[12px] tracking-widest font-semibold text-[#6B7280]">
                   EMAIL ADDRESS
@@ -117,7 +146,10 @@ export default function LoginPage() {
                     id="email"
                     name="email"
                     type="email"
-                    placeholder="name@example.com"
+                    placeholder="name@pau.edu.ng"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     className="w-full rounded-2xl bg-white px-12 py-3.5 text-[15px] text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:ring-2 focus:ring-[#7C3AED]/20"
                     autoComplete="email"
                   />
@@ -167,6 +199,9 @@ export default function LoginPage() {
                     name="password"
                     type={showPassword ? "text" : "password"}
                     placeholder="••••••••"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
                     className="w-full rounded-2xl bg-white px-12 py-3.5 pr-12 text-[15px] text-[#111827] placeholder:text-[#9CA3AF] outline-none focus:ring-2 focus:ring-[#7C3AED]/20"
                     autoComplete="current-password"
                   />
@@ -207,9 +242,10 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                className="w-full rounded-2xl bg-[#7C3AED] py-3.5 text-white font-semibold text-[16px] shadow-lg shadow-[#7C3AED]/20 hover:bg-[#8B5CF6] active:opacity-90 transition"
+                disabled={isSubmitting}
+                className="w-full rounded-2xl bg-[#7C3AED] py-3.5 text-white font-semibold text-[16px] shadow-lg shadow-[#7C3AED]/20 hover:bg-[#8B5CF6] active:opacity-90 transition disabled:opacity-60"
               >
-                Login
+                {isSubmitting ? "Logging in…" : "Login"}
                 <span aria-hidden className="ml-2">
                   →
                 </span>
