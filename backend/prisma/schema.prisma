@@ -8,10 +8,14 @@ generator client {
 
 
 model User {
-  id         Int        @id @default(autoincrement())
-  email      String     @unique
-  task_lists TaskList[]
-  tags       Tag[]
+  id            Int        @id @default(autoincrement())
+  email         String     @unique
+  name          String?    // display name entered at sign-up
+  password_hash String?    // bcrypt hash; null only for accounts created before auth existed
+  created_at    DateTime   @default(now())
+  task_lists    TaskList[]
+  tags          Tag[]
+  tasks         Task[]
 }
 
 model TaskList {
@@ -22,6 +26,9 @@ model TaskList {
   list_type    String?   // "daily" | "weekly" | null
   generated_at DateTime? // when the scheduler created this list
   expires_at   DateTime? // when this list should be cleaned up
+  deleted_at   DateTime? // soft delete
+  description  String?
+  pinned       Boolean   @default(false)
 
   user  User   @relation(fields: [user_id], references: [id], onDelete: Cascade)
   tasks Task[]
@@ -33,6 +40,8 @@ model Task {
   description  String?
   completed    Boolean   @default(false)
   status       String    @default("pending")
+  priority     String    @default("Medium") // "High" | "Medium" | "Low"
+  category     String?   // free-text course/subject label shown in the UI
   deadline     DateTime?
   start_time   DateTime?
   end_time     DateTime?
@@ -40,9 +49,11 @@ model Task {
   updated_at   DateTime  @updatedAt
   deleted_at   DateTime?
   task_list_id Int?
+  user_id      Int?      // owner of the task (set from the JWT on create)
   list_type    String?   // "daily" | "weekly" | null — user override for scheduler
 
   task_list TaskList?  @relation(fields: [task_list_id], references: [id])
+  user      User?      @relation(fields: [user_id], references: [id], onDelete: Cascade)
   task_tags TaskTag[]
   files     TaskFile[]
 }
