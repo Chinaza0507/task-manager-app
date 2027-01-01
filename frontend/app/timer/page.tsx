@@ -15,6 +15,7 @@ import {
 import Link from "next/link";
 import { reportLoadError } from "@/lib/api";
 import { getTasks, StoredTask } from "@/lib/tasks-api";
+import { AmbienceId, getAmbienceBuffer } from "./_components/ambience";
 
 const TOTAL_SESSIONS = 4;
 
@@ -88,15 +89,15 @@ export default function TimerPage() {
       .catch((err) => reportLoadError("tasks", err))
       .finally(() => setTasksLoaded(true));
   }, []);
-  const [activeAmbience, setActiveAmbience] = useState<(typeof AMBIENCE)[number]["id"]>(AMBIENCE[0].id);
+  // null = sound off. Clicking the active sound again turns it off.
+  const [activeAmbience, setActiveAmbience] = useState<AmbienceId | null>(AMBIENCE[0].id);
   const [hasAudioConsent, setHasAudioConsent] = useState(false);
 
   const audioRef = useRef<{
     ctx: AudioContext | null;
     source: AudioBufferSourceNode | null;
     gain: GainNode | null;
-    filter: BiquadFilterNode | null;
-  }>({ ctx: null, source: null, gain: null, filter: null });
+  }>({ ctx: null, source: null, gain: null });
 
   const activeTask = tasks.find((task) => task.id === activeTaskId);
 
@@ -196,24 +197,20 @@ export default function TimerPage() {
     const segmentLabel = mode === "focus" ? "Deep focus session" : "Short break";
 
   const stopAmbience = useCallback(() => {
-    const { source, gain, filter } = audioRef.current;
+    const { source, gain } = audioRef.current;
     if (source) {
       source.stop();
       source.disconnect();
     }
     if (gain) gain.disconnect();
-    if (filter) filter.disconnect();
     audioRef.current.source = null;
     audioRef.current.gain = null;
-    audioRef.current.filter = null;
   }, []);
 
   const playAmbience = useCallback(
-    (id: (typeof AMBIENCE)[number]["id"]) => {
-      if (id !== "rain" && id !== "white") {
-        stopAmbience();
-        return;
-      }
+    (id: AmbienceId | null) => {
+      stopAmbience();
+      if (!id) return;
 
       const AudioContextCtor =
         window.AudioContext ||
@@ -227,36 +224,18 @@ export default function TimerPage() {
       }
 
       const ctx = audioRef.current.ctx;
-      if (!ctx) return;
-
       ctx.resume().catch(() => undefined);
-      stopAmbience();
-
-      const bufferSize = ctx.sampleRate * 2;
-      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < bufferSize; i += 1) {
-        data[i] = Math.random() * 2 - 1;
-      }
 
       const source = ctx.createBufferSource();
-      source.buffer = buffer;
+      source.buffer = getAmbienceBuffer(ctx, id);
       source.loop = true;
 
+      // Fade in so the sound doesn't start with a pop.
       const gain = ctx.createGain();
-      gain.gain.value = id === "white" ? 0.05 : 0.04;
+      gain.gain.setValueAtTime(0, ctx.currentTime);
+      gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 0.6);
 
-      if (id === "rain") {
-        const filter = ctx.createBiquadFilter();
-        filter.type = "lowpass";
-        filter.frequency.value = 900;
-        source.connect(filter);
-        filter.connect(gain);
-        audioRef.current.filter = filter;
-      } else {
-        source.connect(gain);
-      }
-
+      source.connect(gain);
       gain.connect(ctx.destination);
       source.start();
 
@@ -360,13 +339,20 @@ export default function TimerPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {AMBIENCE.map(({ id, label, icon: Icon }) => {
               const isActive = activeAmbience === id;
+              const isPlaying = isActive && hasAudioConsent;
               return (
                 <button
                   key={id}
                   type="button"
+                  aria-pressed={isPlaying}
+                  title={isPlaying ? `Stop ${label.toLowerCase()}` : `Play ${label.toLowerCase()}`}
                   onClick={() => {
-                    if (!hasAudioConsent) setHasAudioConsent(true);
-                    setActiveAmbience(id);
+                    if (!hasAudioConsent) {
+                      setHasAudioConsent(true);
+                      setActiveAmbience(id);
+                      return;
+                    }
+                    setActiveAmbience(isActive ? null : id);
                   }}
                   className={`rounded-2xl px-4 py-6 border transition-all text-center shadow-sm ${
                     isActive
